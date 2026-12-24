@@ -1,7 +1,7 @@
 """Local diary with reviewable voice and text suggestions."""
 import json
 import re
-import subprocess
+import ctypes
 import threading
 import tkinter as tk
 from datetime import date, datetime, timedelta
@@ -97,67 +97,16 @@ def store(folder, entry):
     return day
 
 
-def record(stop, report):
-    # Use managed event callbacks so recognition can continue while stdin waits for Stop.
-    script = r"""
-    $ErrorActionPreference = 'Stop'
-    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    Add-Type -AssemblyName System.Speech
-    $speech = [System.Speech.Recognition.SpeechRecognitionEngine].Assembly.Location
-    Add-Type -ReferencedAssemblies $speech -TypeDefinition @'
-using System;
-using System.Speech.Recognition;
-using System.Threading;
-public static class Capture {
-    public static void Run() {
-        RecognizerInfo english = null;
-        foreach (var info in SpeechRecognitionEngine.InstalledRecognizers())
-            if (info.Culture.TwoLetterISOLanguageName == "en") { english = info; break; }
-        if (english == null) throw new Exception("Install Windows English speech recognition.");
-        using (var mic = new SpeechRecognitionEngine(english))
-        using (var done = new ManualResetEvent(false)) {
-            mic.LoadGrammar(new DictationGrammar());
-            mic.SetInputToDefaultAudioDevice();
-            mic.SpeechRecognized += (s,e) => Console.WriteLine(e.Result.Text);
-            Exception error = null;
-            mic.RecognizeCompleted += (s,e) => { error = e.Error; done.Set(); };
-            mic.RecognizeAsync(RecognizeMode.Multiple);
-            Console.WriteLine("READY");
-            Console.ReadLine();
-            mic.RecognizeAsyncStop();
-            if (!done.WaitOne(8000)) throw new Exception("Speech recognition timed out.");
-            if (error != null) throw error;
-        }
-    }
-}
-'@
-    [Capture]::Run()
-    """
-    with subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW) as proc:
-        def signal_stop():
-            stop.wait()
-            if proc.poll() is None:
-                try:
-                    proc.stdin.write("stop\n")
-                    proc.stdin.flush()
-                    proc.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                except (OSError, ValueError):
-                    pass
-        threading.Thread(target=signal_stop, daemon=True).start()
-        try:
-            for line in proc.stdout:
-                text = line.strip()
-                if text:
-                    report(("ready", "") if text == "READY" else ("phrase", text))
-            error = proc.stderr.read().strip()
-            if proc.wait():
-                raise RuntimeError(error.splitlines()[0] if error else "Microphone stopped unexpectedly.")
-        finally:
-            stop.set()
+def open_voice_typing():
+    """Invoke the Windows voice typing panel for the focused editor."""
+    keyboard = ctypes.windll.user32.keybd_event
+    win, h, up = 0x5B, 0x48, 2
+    keyboard(win, 0, 0, 0)
+    try:
+        keyboard(h, 0, 0, 0)
+        keyboard(h, 0, up, 0)
+    finally:
+        keyboard(win, 0, up, 0)
 
 
 class Diary:
@@ -183,7 +132,7 @@ class Diary:
         button(bar, "Today", lambda: self.show(date.today()))
         button(bar, "Later ›", lambda: self.show(self.day+timedelta(days=1)))
         button(bar, "Open folder", lambda: os.startfile(HOME))
-        self.status = tk.Label(root, text="Type a note or click Record and wait for Listening.",
+        self.status = tk.Label(root, text="Type a note or open Windows Voice Typing. Check the transcript before drafting.",
                                bg=green, fg=cream, wraplength=760, font=("Segoe UI", 11))
         self.status.pack(side="bottom", pady=12)
         panel = tk.Frame(root, bg=green)
@@ -204,7 +153,7 @@ class Diary:
         label("Notes & transcript")
         self.note = editor()
         row = actions()
-        self.mic = button(row, "Record", self.toggle)
+        self.mic = button(row, "Voice typing (Win+H)", self.dictate)
         self.draft = button(row, "Draft with AI", self.generate)
         self.heading = label("Review suggestion")
         label("Date (YYYY-MM-DD)     Time (HH:MM)")
@@ -219,7 +168,8 @@ class Diary:
         self.add = button(row, "Add to diary", self.accept)
         self.skip = button(row, "Skip", self.advance)
         self.pending = []
-        self.stop = None
+        self.voice_notice = False
+        self.started = None
         self.review()
         self.paper = tk.Text(root, bg=cream, fg="#343c33", wrap="word", relief="flat",
                              font=("Georgia", 15), padx=32, pady=22, spacing2=6)
@@ -231,9 +181,7 @@ class Diary:
         self.show(self.day)
 
     def close(self):
-        if self.stop:
-            self.toggle()
-        elif self.busy:
+        if self.busy:
             self.status.config(text="Please wait for drafting to finish.")
         elif not (self.pending or self.text()) or messagebox.askyesno("AutoDiary", "Discard unsaved notes and suggestions?"):
             self.root.destroy()
@@ -287,24 +235,36 @@ class Diary:
         if not self.pending:
             self.note.delete("1.0", "end")
             self.note.edit_reset()
+            self.started = None
         self.status.config(text=message)
 
-    def toggle(self):
-        if self.stop:
-            self.stop.set()
-            self.mic.config(state="disabled")
-            self.status.config(text="Finishing transcript…")
-            return
-        self.stop = threading.Event()
-        self.started = datetime.now()
-        self.heard = False
-        self.mic.config(text="Stop recording")
-        self.run(lambda: record(self.stop, self.results.put), "Starting microphone…")
+    def dictate(self):
+        if not self.voice_notice:
+            if not messagebox.askokcancel(
+                "Windows Voice Typing",
+                "Windows Voice Typing uses online speech recognition. Audio may be "
+                "sent to Microsoft. You can type instead to stay offline.\n\n"
+                "Use the Windows microphone button to start or stop. "
+                "Check the transcript before clicking Draft with AI."):
+                return
+            self.voice_notice = True
+        self.note.focus_set()
+        self.root.after(150, self.launch_voice)
 
-    def generate(self, reference=None):
+    def launch_voice(self):
+        if self.busy or self.pending or self.root.focus_get() != self.note:
+            return
+        self.status.config(text="Use the Windows mic to start or stop. If the panel stays closed, press Win+H. "
+                                "Check your words, then click Draft with AI.")
+        if not self.text() or self.started is None:
+            self.started = datetime.now()
+        if os.name == "nt":
+            open_voice_typing()
+
+    def generate(self):
         note = self.text()
         if not self.busy and not self.pending and note:
-            stamp = reference or datetime.now()
+            stamp = self.started or datetime.now()
             self.run(lambda: suggest(note, stamp), "Drafting locally…")
         return "break"
 
@@ -312,8 +272,7 @@ class Diary:
         self.busy = True
         self.note.config(state="disabled")
         self.draft.config(state="disabled")
-        if not self.stop:
-            self.mic.config(state="disabled")
+        self.mic.config(state="disabled")
         self.status.config(text=message)
         def work():
             try:
@@ -329,29 +288,11 @@ class Diary:
         except Empty:
             self.root.after(80, self.poll)
             return
-        if kind in ("ready", "phrase"):
-            if kind == "ready" and not self.stop.is_set():
-                self.status.config(text="Listening… Click Stop recording when finished.")
-            elif kind == "phrase":
-                self.heard = True
-                self.note.config(state="normal")
-                self.note.insert("end", ("\n" if self.text() else "") + value)
-                self.note.see("end")
-                self.note.config(state="disabled")
-            self.root.after(10, self.poll)
-            return
-        recording = self.stop is not None
-        self.stop = None
         self.busy = False
-        self.mic.config(text="Record")
-        self.pending = value if kind == "done" and not recording else []
+        self.pending = value if kind == "done" else []
         self.review()
         if kind == "error":
             self.status.config(text="Nothing saved. " + value)
-        elif recording and self.heard:
-            self.generate(self.started)
-        elif recording:
-            self.status.config(text="No speech recognized. Check your microphone and try again.")
         else:
             self.status.config(text="Check the date, time and wording before adding each entry.")
 

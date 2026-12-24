@@ -1,13 +1,12 @@
 import io
 import json
-import threading
 import unittest
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from diary import Diary, record, store, suggest
+from diary import Diary, open_voice_typing, store, suggest
 
 NOW = datetime(2026, 1, 1, 15, 20)
 FIRST = dict(date="2025-12-31", time="18:00", content="I ran.")
@@ -42,26 +41,38 @@ class DiaryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 suggest("test", NOW)
 
-    @patch("diary.subprocess.CREATE_NO_WINDOW", 0, create=True)
-    @patch("diary.subprocess.Popen")
-    def test_stop_after_multiple_phrases(self, popen):
-        proc = popen.return_value.__enter__.return_value
-        proc.poll.return_value = None
-        proc.wait.return_value = 0
-        stop = threading.Event()
-        sent = threading.Event()
-        proc.stdin.flush.side_effect = sent.set
-        def stream():
-            yield "READY\n"
-            yield "I ran\n"
-            stop.set()
-            self.assertTrue(sent.wait(2))
-            yield "I ate\n"
-        proc.stdout = stream()
-        events = []
-        record(stop, events.append)
-        self.assertEqual(events, [("ready",""), ("phrase","I ran"), ("phrase","I ate")])
-        proc.stdin.write.assert_called_once_with("stop\n")
+    @patch("diary.ctypes.windll", create=True)
+    def test_windows_shortcut(self, windows):
+        open_voice_typing()
+        keys = windows.user32.keybd_event.call_args_list
+        self.assertEqual([(c.args[0], c.args[2]) for c in keys],
+                         [(91, 0), (72, 0), (72, 2), (91, 2)])
+
+    @patch("diary.messagebox.askokcancel", return_value=False)
+    def test_cancel_voice(self, notice):
+        ui = Diary.__new__(Diary)
+        ui.voice_notice = False
+        ui.root = Mock()
+        ui.dictate()
+        ui.root.after.assert_not_called()
+
+    @patch("diary.open_voice_typing")
+    @patch("diary.os.name", "nt")
+    def test_focus_and_review(self, launch):
+        ui = Diary.__new__(Diary)
+        ui.root, ui.note, ui.status, ui.run = Mock(), Mock(), Mock(), Mock()
+        ui.busy, ui.pending, ui.started = False, [], None
+        ui.launch_voice()
+        launch.assert_not_called()
+        ui.root.focus_get.return_value = ui.note
+        ui.launch_voice()
+        launch.assert_called_once()
+        ui.run.assert_not_called()
+        ui.note.get.return_value = "Corrected transcript"
+        with patch("diary.suggest") as writer:
+            ui.generate()
+            ui.run.call_args.args[0]()
+            writer.assert_called_once_with("Corrected transcript", ui.started)
 
     def test_edit_before_accept_and_skip(self):
         ui = Diary.__new__(Diary)

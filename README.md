@@ -6,12 +6,12 @@ A local English diary. Each typed or spoken moment becomes a short first-person 
 
 1. Install [Python 3.11 or newer](https://www.python.org/downloads/windows/) with the Python launcher and Tcl/Tk. Install and open [Ollama for Windows](https://ollama.com/download/windows).
 2. Double-click **Setup.cmd** once while online. It pulls Qwen2.5 1.5B (about 1 GB for the model, plus Ollama and Python).
-3. For dictation, install English speech recognition under Windows language options and allow desktop apps to use your microphone. This requires an English recognizer compatible with System.Speech.
-4. Leave Ollama running and double-click **AutoDiary.cmd**. After setup, writing uses the local Ollama server and speech uses the Windows desktop recognizer. No API key required.
+3. For dictation, allow microphone access and enable Online speech recognition in Windows speech privacy settings. Windows Voice Typing (Win+H) requires internet and can send audio to Microsoft. Use typed notes for offline privacy.
+4. Leave Ollama running and double-click **AutoDiary.cmd**. Diary drafting uses local Ollama. No API key required.
 
 ## Record and review
 
-1. Click **Record**, wait for **Listening**, then speak. Pause between thoughts. Windows transcribes multiple phrases and shows them in the notes box. Click **Stop recording** to finish and automatically draft from the transcript and any typed notes. For typing alone, click **Draft with AI** or press Ctrl+Enter.
+1. Choose your preferred supported input language with **Win+Space** (for example English India or English US). Click **Voice typing (Win+H)** and wait for Windows to show Listening. Use the Windows microphone control to start or stop. If necessary, click inside Notes & transcript and press **Win+H** directly. Wait for the final words, correct any mistakes, then click **Draft with AI** or press Ctrl+Enter. If words still look wrong, check the default input microphone in Windows Sound settings and compare Win+H in Notepad.
 2. Try "Yesterday at six PM I went running. Today at seven thirty AM I ate breakfast." The app sends the sentences and local reference time to Ollama with a JSON schema. Use an up-to-date Ollama version with structured output support. An example reply is
 
    ```json
@@ -23,10 +23,10 @@ A local English diary. Each typed or spoken moment becomes a short first-person 
 
 3. Review each suggestion. Edit the date (YYYY-MM-DD), time (24-hour HH:MM) and paragraph. **Add to diary** saves only that entry and opens its day. **Skip** discards the suggestion. After the last decision the transcript clears.
 
-Missing dates and times default in the prompt to recording start or typed submission time. Speech recognition and the model can misinterpret or omit details. Check each draft. Use short sessions to fit the model context. Failed drafts leave the transcript available for corrections and retry. Closing discards unsaved suggestions.
+Missing dates and times default in the prompt to the Voice typing button time or submission time for direct keyboard input. Speech recognition and the model can misinterpret or omit details. Check each draft. Use short sessions to fit the model context. Failed drafts leave the transcript available for corrections and retry. Closing discards unsaved suggestions.
 
 ## Your files
 
 **Open folder** shows %USERPROFILE%\AutoDiary. Open YYYY-MM-DD.txt in Notepad. The matching JSON stores accepted text and times. New entries do not store audio or raw transcripts. Earlier versions may have saved original notes. Both files are unencrypted. Back up both and use one app instance at a time. Manual changes to a text page are backed up as an edited copy when the app next rebuilds that day from JSON.
 
-Run tests with `py -3 -m unittest -v`. Tests simulate speech and model responses.
+Run tests with `py -3 -m unittest -v`. Tests simulate the Windows shortcut and model responses.
