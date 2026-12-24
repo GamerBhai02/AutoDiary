@@ -23,6 +23,7 @@ A local English diary. Each typed or spoken moment becomes a short first-person 
 
 3. Review each suggestion. Edit the date (YYYY-MM-DD), time (24-hour HH:MM) and paragraph. **Add to diary** saves only that entry and opens its day. **Skip** discards the suggestion. After the last decision the transcript clears.
 
+AutoDiary asks the model to proofread without embellishing. When the number of numeric clock times matches the number of suggestions, the transcript sets their times in order. For example, "this morning at 3:35" sets 03:35. Include AM or PM for clarity. Check the suggested times manually for ranges, spelled-out times or multiple events.\n
 Missing dates and times default in the prompt to the Voice typing button time or submission time for direct keyboard input. Speech recognition and the model can misinterpret or omit details. Check each draft. Use short sessions to fit the model context. Failed drafts leave the transcript available for corrections and retry. Closing discards unsaved suggestions.
 
 ## Your files

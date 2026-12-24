@@ -103,3 +103,36 @@ class DiaryTests(unittest.TestCase):
             page.write_text("Manual edit", encoding="utf-8")
             store(root, SECOND)
             self.assertEqual(next(root.glob("*edited*.txt")).read_text(), "Manual edit")
+
+    @patch("diary.HTTPConnection")
+    def test_morning_echo(self, http):
+        note = ("Today morning uh at 3:35 I woke up and in the sleep I remember "
+                "that I had to finish my homework so I opened my notebook")
+        http.return_value.getresponse.return_value = response([dict(SECOND, time="07:33", content=note)])
+        entry, = suggest(note, NOW.replace(hour=7, minute=33))
+        self.assertEqual(entry["time"], "03:35")
+        self.assertEqual(entry["content"], "This morning at 3:35, I woke up and, in my sleep, I remembered "
+                         "that I had to finish my homework, so I opened my notebook.")
+
+    def test_clock_context(self):
+        from diary import event_times
+        for text, expected in [
+            ("At 3:35 this evening", ["15:35"]),
+            ("at 12 am and 12 pm", ["00:00", "12:00"]),
+            ("Yesterday at 6 p.m. and today at 7:30 am", ["18:00", "07:30"]),
+            ("I bought 3 apples", []),
+            ("noon and midnight", ["12:00", "00:00"]),
+        ]:
+            self.assertEqual(list(event_times(text)), expected)
+
+    @patch("diary.HTTPConnection")
+    def test_changed_clock_in_prose(self, http):
+        http.return_value.getresponse.return_value = response([dict(SECOND, content="I woke at 7:33.")])
+        entry, = suggest("I woke at 3:35.", NOW)
+        self.assertEqual(entry["content"], "I woke at 3:35.")
+        self.assertEqual(entry["time"], "03:35")
+
+    def test_preserve_present(self):
+        from diary import proofread
+        text = "I remember that I had to leave."
+        self.assertEqual(proofread(text), text)
