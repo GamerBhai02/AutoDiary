@@ -181,6 +181,20 @@ def normalize_clocks(text):
     return COMPACT_TIME.sub(expand, text)
 
 
+def extract_day(text):
+    """Separate a leading or trailing diary date from an event description."""
+    day = r"(yesterday|today|tomorrow)"
+    prefix = re.match(r"^(?:also[ ,]+)?" + day + r"[ ,]+(?=I\b|slept\b)", text, re.I)
+    if prefix:
+        return prefix[1].lower(), text[prefix.end():]
+    suffix = re.search(r"[ ,]+" + day + r"(?=[.!?]?$)", text, re.I)
+    if suffix:
+        before = text[:suffix.start()]
+        if not re.search(r"\b(since|until|before|after|than|about|from|of|for|like)$", before, re.I):
+            return suffix[1].lower(), before + text[suffix.end():]
+    return None, text
+
+
 def suggest(note, stamp):
     note = normalize_clocks(note)
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+|\n+', note) if s.strip()]
@@ -221,17 +235,16 @@ def suggest(note, stamp):
                 if corrected_times and corrected_times != times:
                     content = note
             cleaned = omit_event_clock(proofread(content), entry["time"])
-            # The dated page already carries the day for a direct first-person note.
             if len(entries) == 1:
-                relative = re.match(r"(?i)^(?:also[ ,]+)?(yesterday|today|tomorrow)[ ,]+(?=I\b)", note)
-                if relative:
-                    offset = {"yesterday": -1, "today": 0, "tomorrow": 1}[relative[1].lower()]
-                    entry["date"] = str(stamp.date() + timedelta(days=offset))
-                    cleaned = re.sub(r"(?i)^(?:also[ ,]+)?" + relative[1] + r"[ ,]+(?=I\b)", "", cleaned)
-            # Prefer the original verb for a standalone action, even if the
-            # model expanded it. Keep longer descriptions and negations intact.
-            if len(entries) == 1 and len(times) == 1:
                 action = omit_event_clock(proofread(note), entry["time"])
+                relative, action = extract_day(action)
+                if relative:
+                    offset = {"yesterday": -1, "today": 0, "tomorrow": 1}[relative]
+                    entry["date"] = str(stamp.date() + timedelta(days=offset))
+                    label, body = extract_day(cleaned)
+                    if label == relative:
+                        cleaned = body[0].upper() + body[1:]
+            if len(entries) == 1 and len(times) == 1:
                 simple = re.fullmatch(
                     r"(?:also[ ,]+)?(?:(?:yesterday|today|tomorrow)[ ,]+)?"
                     r"I (slept|napped|rested|walked|ran|studied|worked|exercised|ate)\.",

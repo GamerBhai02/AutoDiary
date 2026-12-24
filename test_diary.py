@@ -213,3 +213,20 @@ class DiaryTests(unittest.TestCase):
         http.return_value.getresponse.return_value = response([dict(FIRST, content=note)])
         entry, = suggest(note, NOW)
         self.assertEqual(entry["content"], "I slept for two hours.")
+
+    @patch("diary.HTTPConnection")
+    def test_day_after_time(self, http):
+        for note in ("I slept at 10:00 PM yesterday", "Yesterday I slept at 10:00 PM",
+                     "I slept yesterday at 10:00 PM"):
+            http.return_value.getresponse.return_value = response([dict(SECOND, content="Slept yesterday.")])
+            entry, = suggest(note, NOW)
+            self.assertEqual(entry, dict(date="2025-12-31", time="22:00", content="Slept."))
+            with TemporaryDirectory() as folder:
+                store(Path(folder), entry)
+                page = (Path(folder) / "2025-12-31.txt").read_text(encoding="utf-8")
+                self.assertTrue(page.endswith("22:00\nSlept.\n"))
+
+    def test_meaningful_yesterday(self):
+        from diary import extract_day
+        text = "I felt better than yesterday."
+        self.assertEqual(extract_day(text), (None, text))
