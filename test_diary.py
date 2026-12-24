@@ -136,3 +136,25 @@ class DiaryTests(unittest.TestCase):
         from diary import proofread
         text = "I remember that I had to leave."
         self.assertEqual(proofread(text), text)
+
+    @patch("diary.HTTPConnection")
+    def test_merged_events(self, http):
+        note = ("While studying at 7:25 remember I havent packed my bag so I went to pack "
+                "and by 7:30 I came back and started reading")
+        merged = ("While studying at 07:25, I remember I haven't packed my bag, so I went to pack "
+                  "and by 07:30 I came back and started reading.")
+        for content in (merged, note, "I studied and read."):
+            http.return_value.getresponse.return_value = response([dict(SECOND, time="07:39", content=content)])
+            first, second = suggest(note, NOW.replace(hour=7, minute=39))
+            self.assertEqual((first["time"], second["time"]), ("07:25", "07:30"))
+            self.assertIn("I remembered that I hadn't packed my bag", first["content"])
+            self.assertNotIn("reading", first["content"])
+            self.assertRegex(second["content"], r"^By 0?7:30, I came back and started reading\.$")
+
+    @patch("diary.HTTPConnection")
+    def test_duration_is_one_event(self, http):
+        note = "I read from 7:25 to 7:30."
+        http.return_value.getresponse.return_value = response([dict(SECOND, content=note)])
+        entry, = suggest(note, NOW)
+        self.assertEqual(entry["time"], "07:25")
+        self.assertEqual(entry["content"], note)
