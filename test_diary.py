@@ -181,7 +181,7 @@ class DiaryTests(unittest.TestCase):
             http.return_value.getresponse.return_value = response([
                 dict(date="2026-12-23", time="07:48", content=content)])
             entry, = suggest("Also yesterday I slept at 1030", stamp)
-            self.assertEqual(entry, dict(date="2026-12-23", time="10:30", content="I slept."))
+            self.assertEqual(entry, dict(date="2026-12-23", time="10:30", content="Slept."))
 
     def test_compact_clocks(self):
         from diary import normalize_clocks, event_times
@@ -193,3 +193,23 @@ class DiaryTests(unittest.TestCase):
             ("At 2460", []),
         ]:
             self.assertEqual(list(event_times(normalize_clocks(text))), expected)
+
+    @patch("diary.HTTPConnection")
+    def test_sleep_review_and_saved_page(self, http):
+        stamp = datetime(2026, 12, 24, 7, 49)
+        for raw, clock in [("1030", "10:30"), ("1030 PM", "22:30")]:
+            http.return_value.getresponse.return_value = response([
+                dict(date="2026-12-24", time="07:49", content="Yesterday I slept around 10:30.")])
+            entry, = suggest("Yesterday I slept around " + raw, stamp)
+            self.assertEqual(entry, dict(date="2026-12-23", time=clock, content="Slept."))
+            with TemporaryDirectory() as folder:
+                store(Path(folder), entry)
+                page = (Path(folder) / "2026-12-23.txt").read_text(encoding="utf-8")
+                self.assertEqual(page.split("Dear diary,")[1].strip(), clock + "\nSlept.")
+
+    @patch("diary.HTTPConnection")
+    def test_sleep_details_survive(self, http):
+        note = "Yesterday I slept around 10:30 for two hours."
+        http.return_value.getresponse.return_value = response([dict(FIRST, content=note)])
+        entry, = suggest(note, NOW)
+        self.assertEqual(entry["content"], "I slept for two hours.")

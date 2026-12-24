@@ -33,3 +33,5 @@ Missing dates and times default in the prompt to the Voice typing button time or
 **Open folder** shows %USERPROFILE%\AutoDiary. Open YYYY-MM-DD.txt in Notepad. The matching JSON stores accepted text and times. New entries do not store audio or raw transcripts. Earlier versions may have saved original notes. Both files are unencrypted. Back up both and use one app instance at a time. Manual changes to a text page are backed up as an edited copy when the app next rebuilds that day from JSON.
 
 Run tests with `py -3 -m unittest -v`. Tests simulate the Windows shortcut and model responses.
+
+For a short note like “Yesterday I slept around 1030”, the review shows “Slept.” under 10:30 on the previous day. Use 1030 PM for 22:30.

@@ -24,7 +24,9 @@ PROMPT = """Proofread my spoken English. Correct grammar, tense agreement, artic
 capitalization and punctuation. Remove hesitation sounds like uh and um.
 Put the event clock time only in the JSON time field. Omit it from content.
 For example, "By 7:30 I returned" gives time "07:30" and content "I returned."
-Preserve durations and time ranges in full.
+Keep relative day labels in the date field only. For a single action like
+"Yesterday I slept around 10:30", use "Slept." Preserve extra details,
+durations and time ranges in full.
 Keep my wording, perspective, names, meaning and details. Do not summarize,
 embellish, add feelings, or omit events. Split run-on sentences where needed.
 Example: 'yesterday uh i was walk to school' becomes 'Yesterday I was walking to school.'
@@ -226,6 +228,16 @@ def suggest(note, stamp):
                     offset = {"yesterday": -1, "today": 0, "tomorrow": 1}[relative[1].lower()]
                     entry["date"] = str(stamp.date() + timedelta(days=offset))
                     cleaned = re.sub(r"(?i)^(?:also[ ,]+)?" + relative[1] + r"[ ,]+(?=I\b)", "", cleaned)
+            # Prefer the original verb for a standalone action, even if the
+            # model expanded it. Keep longer descriptions and negations intact.
+            if len(entries) == 1 and len(times) == 1:
+                action = omit_event_clock(proofread(note), entry["time"])
+                simple = re.fullmatch(
+                    r"(?:also[ ,]+)?(?:(?:yesterday|today|tomorrow)[ ,]+)?"
+                    r"I (slept|napped|rested|walked|ran|studied|worked|exercised|ate)\.",
+                    action, re.I)
+                if simple:
+                    cleaned = simple[1].capitalize() + "."
             entry["content"] = cleaned
             validate(entry)
         return entries
