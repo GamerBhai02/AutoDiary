@@ -9,16 +9,24 @@ A local English diary. Each typed or spoken moment becomes a short first-person 
 3. For dictation, install English speech recognition under Windows language options and allow desktop apps to use your microphone. This requires an English recognizer compatible with System.Speech.
 4. Leave Ollama running and double-click **AutoDiary.cmd**. After setup, writing uses the local Ollama server and speech uses the Windows desktop recognizer. No API key required.
 
-## Capture a moment
+## Record and review
 
-Click **Dictate**, say one phrase and pause. Recognition ends automatically and the transcript goes straight to the writer. Alternatively type a note and press Ctrl+Enter or **Add to diary**. Only submitted text and explicitly started recordings are processed. Audio is not saved.
+1. Click **Record**, wait for **Listening**, then speak. Pause between thoughts. Windows transcribes multiple phrases and shows them in the notes box. Click **Stop recording** to finish and automatically draft from the transcript and any typed notes. For typing alone, click **Draft with AI** or press Ctrl+Enter.
+2. Try "Yesterday at six PM I went running. Today at seven thirty AM I ate breakfast." The app sends the sentences and local reference time to Ollama with a JSON schema. Use an up-to-date Ollama version with structured output support. An example reply is
 
-Try “Yesterday at eight PM I met Sam for coffee” or “2026-04-03 09:15 Finished my sketch”. The first recognized time sets the position on the page. Use 24-hour HH:MM, AM/PM, noon or midnight. Use yesterday or YYYY-MM-DD for another date. Missing fields default to the current local date and time, even when browsing older pages. Submit separate events individually. Other expressions like “last Friday” are not parsed.
+   ```json
+   {"entries":[
+     {"date":"2025-12-31","time":"18:00","content":"I went running."},
+     {"date":"2026-01-01","time":"07:30","content":"I ate breakfast."}
+   ]}
+   ```
+
+3. Review each suggestion. Edit the date (YYYY-MM-DD), time (24-hour HH:MM) and paragraph. **Add to diary** saves only that entry and opens its day. **Skip** discards the suggestion. After the last decision the transcript clears.
+
+Missing dates and times default in the prompt to recording start or typed submission time. Speech recognition and the model can misinterpret or omit details. Check each draft. Use short sessions to fit the model context. Failed drafts leave the transcript available for corrections and retry. Closing discards unsaved suggestions.
 
 ## Your files
 
-**Open folder** shows %USERPROFILE%\AutoDiary. Open YYYY-MM-DD.txt in Notepad. The matching JSON holds original transcripts, typed notes and generated paragraphs. Both files are unencrypted. Back up both and use one app instance at a time. Manual changes to a text page are backed up as an edited copy when the app next rebuilds that day from JSON.
+**Open folder** shows %USERPROFILE%\AutoDiary. Open YYYY-MM-DD.txt in Notepad. The matching JSON stores accepted text and times. New entries do not store audio or raw transcripts. Earlier versions may have saved original notes. Both files are unencrypted. Back up both and use one app instance at a time. Manual changes to a text page are backed up as an edited copy when the app next rebuilds that day from JSON.
 
-Review generated text and times for errors. If Ollama fails, the original stays on the page. Restart Ollama or run Setup.cmd for future entries. Failed drafts are not retried automatically.
-
-Run tests with `py -3 -m unittest -v`. Tests use simulated writers and require no microphone or model.
+Run tests with `py -3 -m unittest -v`. Tests simulate speech and model responses.
