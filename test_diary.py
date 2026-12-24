@@ -111,7 +111,7 @@ class DiaryTests(unittest.TestCase):
         http.return_value.getresponse.return_value = response([dict(SECOND, time="07:33", content=note)])
         entry, = suggest(note, NOW.replace(hour=7, minute=33))
         self.assertEqual(entry["time"], "03:35")
-        self.assertEqual(entry["content"], "This morning at 3:35, I woke up and, in my sleep, I remembered "
+        self.assertEqual(entry["content"], "This morning, I woke up and, in my sleep, I remembered "
                          "that I had to finish my homework, so I opened my notebook.")
 
     def test_clock_context(self):
@@ -129,7 +129,7 @@ class DiaryTests(unittest.TestCase):
     def test_changed_clock_in_prose(self, http):
         http.return_value.getresponse.return_value = response([dict(SECOND, content="I woke at 7:33.")])
         entry, = suggest("I woke at 3:35.", NOW)
-        self.assertEqual(entry["content"], "I woke at 3:35.")
+        self.assertEqual(entry["content"], "I woke.")
         self.assertEqual(entry["time"], "03:35")
 
     def test_preserve_present(self):
@@ -149,7 +149,8 @@ class DiaryTests(unittest.TestCase):
             self.assertEqual((first["time"], second["time"]), ("07:25", "07:30"))
             self.assertIn("I remembered that I hadn't packed my bag", first["content"])
             self.assertNotIn("reading", first["content"])
-            self.assertRegex(second["content"], r"^By 0?7:30, I came back and started reading\.$")
+            self.assertNotIn("7:25", first["content"])
+            self.assertEqual(second["content"], "I came back and started reading.")
 
     @patch("diary.HTTPConnection")
     def test_duration_is_one_event(self, http):
@@ -158,3 +159,16 @@ class DiaryTests(unittest.TestCase):
         entry, = suggest(note, NOW)
         self.assertEqual(entry["time"], "07:25")
         self.assertEqual(entry["content"], note)
+
+    def test_omit_event_clock(self):
+        from diary import omit_event_clock
+        for source, expected in [
+            ("By 7:30, I returned.", "I returned."),
+            ("At 7:30 a.m. we left.", "We left."),
+            ("While reading at 07:30, I paused.", "While reading, I paused."),
+            ("I ran at 7:30 for 20 minutes.", "I ran for 20 minutes."),
+            ("The clock showed 7:30.", "The clock showed 7:30."),
+            ("I stayed until 7:30.", "I stayed until 7:30."),
+            ("I arrived at 8:30.", "I arrived at 8:30."),
+        ]:
+            self.assertEqual(omit_event_clock(source, "07:30"), expected)
