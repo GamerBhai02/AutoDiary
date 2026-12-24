@@ -172,3 +172,24 @@ class DiaryTests(unittest.TestCase):
             ("I arrived at 8:30.", "I arrived at 8:30."),
         ]:
             self.assertEqual(omit_event_clock(source, "07:30"), expected)
+
+    @patch("diary.HTTPConnection")
+    def test_voice_typing_compact_clock(self, http):
+        stamp = datetime(2026, 12, 24, 7, 48)
+        for clock in ("1030", "10:30"):
+            content = f"Also yesterday I slept at {clock}."
+            http.return_value.getresponse.return_value = response([
+                dict(date="2026-12-23", time="07:48", content=content)])
+            entry, = suggest("Also yesterday I slept at 1030", stamp)
+            self.assertEqual(entry, dict(date="2026-12-23", time="10:30", content="I slept."))
+
+    def test_compact_clocks(self):
+        from diary import normalize_clocks, event_times
+        for text, expected in [
+            ("At 725 I left and by 0730 I returned", ["07:25", "07:30"]),
+            ("I slept at 1030pm", ["22:30"]),
+            ("I arrived at 2230", ["22:30"]),
+            ("In 2026 I walked about 1030 steps", []),
+            ("At 2460", []),
+        ]:
+            self.assertEqual(list(event_times(normalize_clocks(text))), expected)

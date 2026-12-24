@@ -160,7 +160,27 @@ def validate(entry):
     return parsed
 
 
+# Voice Typing may omit the colon. Require a time cue to avoid years and counts.
+COMPACT_TIME = re.compile(
+    r"\b(?P<cue>(?:at|by|around|about|from|until|before|after)\s+)?"
+    r"(?P<hour>2[0-3]|[01]?\d)(?P<minute>[0-5]\d)"
+    r"(?P<period>\s*[ap]\.?m\.?)?(?!\w)", re.I)
+
+
+def normalize_clocks(text):
+    def expand(match):
+        cue, hour, minute, period = match.groups()
+        if not (cue or period):
+            return match[0]
+        if not period and re.match(r"\s+(?:steps|meters|feet|miles|calories|points|rupees|dollars|km|kg|mph)\b",
+                                   text[match.end():], re.I):
+            return match[0]
+        return f"{cue or ''}{hour}:{minute}{period or ''}"
+    return COMPACT_TIME.sub(expand, text)
+
+
 def suggest(note, stamp):
+    note = normalize_clocks(note)
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+|\n+', note) if s.strip()]
     payload = {"reference": stamp.isoformat(" ", timespec="minutes"),
                "yesterday": str(stamp.date()-timedelta(days=1)), "sentences": sentences}
@@ -179,6 +199,9 @@ def suggest(note, stamp):
         entries = json.loads(data["response"])["entries"]
         if not isinstance(entries, list) or not entries:
             raise ValueError("No suggestions received.")
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get("content"), str):
+                entry["content"] = normalize_clocks(entry["content"])
         times = list(event_times(note))
         if len(entries) == 1 and len(times) > 1:
             validate(entries[0])
@@ -195,7 +218,15 @@ def suggest(note, stamp):
                 corrected_times = list(event_times(content))
                 if corrected_times and corrected_times != times:
                     content = note
-            entry["content"] = omit_event_clock(proofread(content), entry["time"])
+            cleaned = omit_event_clock(proofread(content), entry["time"])
+            # The dated page already carries the day for a direct first-person note.
+            if len(entries) == 1:
+                relative = re.match(r"(?i)^(?:also[ ,]+)?(yesterday|today|tomorrow)[ ,]+(?=I\b)", note)
+                if relative:
+                    offset = {"yesterday": -1, "today": 0, "tomorrow": 1}[relative[1].lower()]
+                    entry["date"] = str(stamp.date() + timedelta(days=offset))
+                    cleaned = re.sub(r"(?i)^(?:also[ ,]+)?" + relative[1] + r"[ ,]+(?=I\b)", "", cleaned)
+            entry["content"] = cleaned
             validate(entry)
         return entries
     finally:
